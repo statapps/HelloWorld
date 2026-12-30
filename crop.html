@@ -19,6 +19,7 @@ button.main{background:var(--red);border-color:var(--red);color:#fff}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 .bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;background:var(--bar)}
 .gap{flex:1}
+#home{color:inherit;padding:5px 8px}
 </style></head><body>
 
 <header class="bar" id="top">
@@ -28,6 +29,7 @@ button.main{background:var(--red);border-color:var(--red);color:#fff}
 <button id="cropBtn" title="Crop to the selection, or start one (K, C or Enter)">Crop</button>
 <button id="trash" hidden title="Move this picture to the folder Quick crop deleted (D or Delete)">Delete</button>
 <button id="help" title="Shortcut keys (H or ?)">Help</button>
+<span class="gap"></span><a id="home" href="https://statapps.github.io/HelloWorld/">Home</a>
 </header>
 <input type="file" id="files" accept="image/*,.heic,.heif" multiple hidden><input type="file" id="dir" webkitdirectory hidden>
 
@@ -846,7 +848,7 @@ addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if ($('ask').open) { const v = { s: 'save', n: 'drop' }[e.key.toLowerCase()]; if (v && !e.repeat) { e.preventDefault(); $('ask').close(v); } return; }
   if ($('keys').open) { if (/^[h?]$/i.test(e.key)) { e.preventDefault(); help(); } return; } // nothing happens behind the list
-  const btn = e.target.matches('button'), k = e.key, d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[k];
+  const btn = e.target.matches('button,a'), k = e.key, d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[k];
   if (btn && (k === ' ' || k === 'Enter')) return;
   if (d && sel) {
     const a = area(), j = lossless(), sx = j ? (pic.o > 4 ? pic.jpeg.mh : pic.jpeg.mw) : e.shiftKey ? 10 : 1, sy = j ? (pic.o > 4 ? pic.jpeg.mw : pic.jpeg.mh) : e.shiftKey ? 10 : 1;
