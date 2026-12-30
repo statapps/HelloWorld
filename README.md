@@ -1,5 +1,6 @@
-# HelloWorld
-Hello
+# Small tools for your files
+
+A collection of small, simple tools to help you manage your files, documents, pictures and videos. More tools are coming soon.
 
 ## Lossless jpg image crop
 
