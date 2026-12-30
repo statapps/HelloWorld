@@ -4,7 +4,7 @@ A collection of small, simple tools to help you manage your files, documents, pi
 
 ## Lossless jpg image crop
 
-[Open the crop tool](https://statapps.github.io/HelloWorld/image-crop/crop.html): view, crop and rotate pictures in your browser. JPEG crops are lossless, and your pictures stay on your computer.
+[Open the crop tool](https://statapps.github.io/HelloWorld/image-crop/crop.html): view, crop and rotate pictures in your browser. JPEG crops are lossless, and your pictures stay on your computer. On the Mac, it can be an alternative to Xee for browsing and cropping (independent project, not connected with Xee).
 
 New to it? Read the [introduction and guide](https://statapps.github.io/HelloWorld/image-crop/), which covers how it works, browser support and all the shortcut keys.
 
