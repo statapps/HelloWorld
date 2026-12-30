@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Quick crop</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:; worker-src blob:">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23d02f20'/%3E%3Cpath d='M10 6v16h16M6 10h16v16' fill='none' stroke='%23fff' stroke-width='2.4'/%3E%3C/svg%3E">
+<style>
+:root{color-scheme:light dark;--bar:light-dark(#f4f3f2,#2a2928);--ink:light-dark(#1d1c1b,#f1efed);--dim:light-dark(#5f5b58,#aaa5a1);--line:light-dark(#d3cfcc,#454240);--btn:light-dark(#fff,#3a3837);--red:#d02f20}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;display:flex;flex-direction:column;background:#191818;color:var(--ink);font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+button,select,input{font:inherit;color:inherit}
+button,select,input[type=number]{height:32px;border:1px solid var(--line);border-radius:7px;background:var(--btn);padding:0 11px;white-space:nowrap}
+button:hover:enabled{border-color:var(--dim)}button:active:enabled{transform:translateY(1px)}button:disabled{opacity:.42}
+:focus-visible{outline:2px solid #f0705f;outline-offset:1px}
+button.main{background:var(--red);border-color:var(--red);color:#fff}
+@media(pointer:coarse){button,select,input[type=number]{height:44px;font-size:16px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;background:var(--bar)}
+.gap{flex:1}
+</style></head><body>
+
+<header class="bar" id="top">
+<button id="openFolder">Open folder</button><button id="reopen" hidden title="Open the folder you used last (O)"></button><button id="openFile">Open picture</button>
+<button id="prev" aria-label="Previous picture" title="Previous (comma or left arrow)">&#8592;</button><button id="next" aria-label="Next picture" title="Next (full stop or right arrow)">&#8594;</button>
+<button id="left" title="Rotate left (L)">Rotate left</button><button id="right" title="Rotate right (R)">Rotate right</button>
+<button id="cropBtn" title="Crop to the selection, or start one (K, C or Enter)">Crop</button>
+<button id="trash" hidden title="Move this picture to the folder Quick crop deleted (D or Delete)">Delete</button>
+<button id="help" title="Shortcut keys (H or ?)">Help</button>
+</header>
+<input type="file" id="files" accept="image/*,.heic,.heif" multiple hidden><input type="file" id="dir" webkitdirectory hidden>
+
+<style>
+#stage{flex:1;min-height:0;overflow:auto;display:flex;outline-offset:-3px;touch-action:none}
+#wrap{position:relative;margin:auto;flex:none;cursor:crosshair;user-select:none;-webkit-user-select:none}
+#wrap canvas{display:block;width:100%;height:100%}
+#shade{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+#shade i{position:absolute;box-shadow:0 0 0 20000px rgb(10 9 9/.62)}
+#box{position:absolute;outline:1.5px solid #fff;cursor:move;background:linear-gradient(#fff6,#fff6) 33.33% 0/1px 100% no-repeat,linear-gradient(#fff6,#fff6) 66.66% 0/1px 100% no-repeat,linear-gradient(#fff6,#fff6) 0 33.33%/100% 1px no-repeat,linear-gradient(#fff6,#fff6) 0 66.66%/100% 1px no-repeat}
+#box b{position:absolute;width:22px;height:22px;margin:-11px}
+#box b::after{content:"";position:absolute;inset:6px;background:#fff;border:1px solid #0008;border-radius:2px}
+.nw{left:0;top:0;cursor:nwse-resize}.n{left:50%;top:0;cursor:ns-resize}.ne{left:100%;top:0;cursor:nesw-resize}.e{left:100%;top:50%;cursor:ew-resize}
+.se{left:100%;top:100%;cursor:nwse-resize}.s{left:50%;top:100%;cursor:ns-resize}.sw{left:0;top:100%;cursor:nesw-resize}.w{left:0;top:50%;cursor:ew-resize}
+#msg{position:fixed;left:50%;bottom:112px;transform:translateX(-50%);max-width:min(560px,90vw);background:#f4f3f2;color:#1d1c1b;border-radius:9px;padding:10px 16px;box-shadow:0 6px 24px #0008}
+body.drop #stage{outline:3px dashed #f0705f}
+</style>
+<main id="stage" tabindex="0" aria-label="Picture"><div id="wrap"><canvas id="view"></canvas><div id="shade" hidden><i></i></div>
+<div id="box" hidden><b class="nw"></b><b class="n"></b><b class="ne"></b><b class="e"></b><b class="se"></b><b class="s"></b><b class="sw"></b><b class="w"></b></div></div></main>
+<div id="msg" role="status" hidden></div>
+
+<style>
+#keys{width:min(720px,92vw);max-height:88vh;overflow:auto;border:0;border-radius:12px;padding:20px 24px;background:var(--bar);color:var(--ink);box-shadow:0 12px 48px #000a}
+#keys::backdrop{background:rgb(10 9 9/.6)}
+#keys header{display:flex;align-items:center;gap:12px;margin-bottom:6px}#keys h2{flex:1;margin:0;font-size:20px;line-height:1.2}
+#keyList{columns:2 260px;column-gap:36px}#keyList section{break-inside:avoid;padding-top:10px}#keyList h3{margin:0 0 4px;font-size:14px}
+#keyList div{display:flex;justify-content:space-between;gap:14px;padding:5px 0;border-top:1px solid var(--line)}#keyList span:last-child{color:var(--dim);text-align:right}
+kbd{display:inline-block;min-width:24px;padding:1px 6px;border:1px solid var(--line);border-radius:5px;background:var(--btn);color:var(--ink);font:inherit;font-size:13px;text-align:center}
+#keys p{margin:14px 0 0;color:var(--dim)}
+</style>
+<dialog id="keys" aria-labelledby="keysTitle"><header><h2 id="keysTitle">Shortcut keys</h2><button id="closeKeys">Close</button></header><div id="keyList"></div>
+<p>While a box is drawn, the arrow keys move it, and D or Delete only clears it.</p></dialog>
+<style>
+#ask{border:0;border-radius:12px;padding:20px 24px;width:min(440px,92vw);background:var(--bar);color:var(--ink);box-shadow:0 12px 48px #000a}#ask::backdrop{background:rgb(10 9 9/.6)}
+#ask h2{margin:0 0 6px;font-size:18px;line-height:1.25}#ask p{margin:0 0 16px;color:var(--dim)}#ask div{display:flex;flex-wrap:wrap;gap:8px}
+</style>
+<dialog id="ask" aria-labelledby="askTitle"><h2 id="askTitle">Save your change first?</h2><p>This picture has a crop or rotation that isn&#8217;t saved.</p>
+<div><button id="askSave" class="main">Save copy (S)</button><button id="askDrop">Don&#8217;t save (N)</button><button id="askStay">Go back (Esc)</button></div></dialog>
+<style>
+#cropBar{border-bottom:1px solid var(--line)}
+#cropBar label{display:flex;align-items:center;gap:6px;color:var(--dim)}
+#cropBar input[type=number]{width:72px}#ratio{width:104px}#cropBar button{flex:none}#cropBar input[type=checkbox]{width:18px;height:18px;accent-color:var(--red)}
+:fullscreen #top,:fullscreen #foot{display:none}:fullscreen #stage{outline:0}
+#info{color:var(--dim);font-variant-numeric:tabular-nums}#info b{color:var(--ink);font-weight:600;overflow-wrap:anywhere}
+</style>
+<div class="bar" id="cropBar" hidden>
+<label id="sizeW">Width <input type="number" id="w" min="1"></label><label id="sizeH">Height <input type="number" id="h" min="1"></label>
+<label id="shape">Shape <select id="ratio"><option value="0">Free</option><option value="own">Same as picture</option><option value="1">Square</option><option value="1.5">3:2</option><option value="1.33333333">4:3</option><option value="1.25">5:4</option><option value="1.77777778">16:9</option><option value="0.66666667">2:3 tall</option><option value="0.75">3:4 tall</option><option value="0.8">4:5 tall</option><option value="0.5625">9:16 tall</option></select></label>
+<label id="llBox" title="Keeps the original JPEG data. The top left corner lands on the picture's block grid."><input type="checkbox" id="ll" checked>Lossless</label>
+<span class="gap"></span>
+<button id="cancel">Cancel</button><button id="replace" hidden title="The original is kept in a folder named Quick crop originals">Replace original</button><button id="save" class="main" title="Save copy (S)">Save copy</button>
+</div>
+<div class="bar" id="foot"><span id="info"></span><span class="gap"></span><button id="minus" aria-label="Zoom out">&#8722;</button><button id="fit">Fit</button><button id="full" title="Actual size (/ or 1)">100%</button><button id="plus" aria-label="Zoom in">+</button><button id="screen" title="Full screen (F)">Full screen</button></div>
+
+<script>
+// Lossless JPEG cropping: reads the stored DCT coefficients and writes back only the kept blocks,
+// so no pixel is ever decoded and compressed again. Runs in a worker and on the page.
+function makeCodec() {
+  const fail = m => { throw new Error(m); };
+  const u16 = (b, p) => b[p] << 8 | b[p + 1];
+  const ascii = (b, p, s) => [...s].every((c, i) => b[p + i] === c.charCodeAt(0));
+
+  // Lists the segments before the first scan.
+  function segments(b) {
+    if (b[0] !== 0xFF || b[1] !== 0xD8) fail('Not a JPEG');
+    const out = [];
+    let p = 2;
+    while (p < b.length - 3) {
+      if (b[p] !== 0xFF) { p++; continue; }
+      const m = b[p + 1];
+      if (m === 0xFF) { p++; continue; }
+      if (m === 0 || m === 1 || (m >= 0xD0 && m <= 0xD8)) { p += 2; continue; }
+      if (m === 0xD9) break;
+      const end = p + 2 + u16(b, p + 2);
+      out.push({ m, p, start: p + 4, end });
+      if (m === 0xDA) break;
+      p = end;
+    }
+    return out;
+  }
+
+  // Finds the Exif values this app needs. Returns byte positions, so they can be patched in place.
+  function exif(b, start, end) {
+    if (!ascii(b, start, 'Exif\0\0')) return null;
+    const t = start + 6, le = b[t] === 0x49, n = end - t;
+    const r2 = o => o + 2 > n ? 0 : le ? b[t + o] | b[t + o + 1] << 8 : u16(b, t + o);
+    const r4 = o => o + 4 > n ? 0 : (le ? r2(o) + r2(o + 2) * 65536 : r2(o) * 65536 + r2(o + 2));
+    const w2 = (o, v) => { b[t + o + (le ? 0 : 1)] = v & 255; b[t + o + (le ? 1 : 0)] = v >> 8; };
+    const w4 = (o, v) => { w2(o + (le ? 0 : 2), v & 65535); w2(o + (le ? 2 : 0), v >>> 16); };
+    const tags = ifd => { const r = {}; const c = ifd ? r2(ifd) : 0; for (let i = 0; i < c && ifd + 14 + i * 12 <= n; i++) { const e = ifd + 2 + i * 12; r[r2(e)] = e; } return r; };
+    const ifd0 = r4(4), t0 = tags(ifd0);
+    return { t, n, r2, r4, w2, w4, tags, ifd0, t0 };
+  }
+
+  function info(b) {
+    let W = 0, H = 0, mw = 8, mh = 8, orientation = 1, lossless = false;
+    for (const s of segments(b)) {
+      if (s.m === 0xE1) { const x = exif(b, s.start, s.end); if (x && x.t0[0x112]) { const o = x.r2(x.t0[0x112] + 8); if (o >= 1 && o <= 8) orientation = o; } }
+      if (s.m >= 0xC0 && s.m <= 0xCF && ![0xC4, 0xC8, 0xCC].includes(s.m)) {
+        H = u16(b, s.start + 1); W = u16(b, s.start + 3);
+        const n = b[s.start + 5];
+        lossless = s.m <= 0xC2 && b[s.start] === 8 && H > 0;
+        if (n > 1) for (let i = 0; i < n; i++) { const hv = b[s.start + 7 + i * 3]; mw = Math.max(mw, 8 * (hv >> 4)); mh = Math.max(mh, 8 * (hv & 15)); }
+      }
+    }
+    return { W, H, mw, mh, orientation, lossless };
+  }
+
+  // Returns a copy with the Exif orientation set, adding an Exif block if the file has none.
+  function setOrientation(src, o) {
+    const b = src.slice();
+    for (const s of segments(b)) if (s.m === 0xE1) {
+      const x = exif(b, s.start, s.end);
+      if (!x) continue;
+      if (x.t0[0x112]) { x.w2(x.t0[0x112] + 8, o); return b; }
+      if (o === 1) return b;
+      return fail('This picture\'s Exif block has no orientation');
+    }
+    if (o === 1) return b;
+    const block = [0xFF, 0xE1, 0, 34, 69, 120, 105, 102, 0, 0, 77, 77, 0, 42, 0, 0, 0, 8, 0, 1, 1, 18, 0, 3, 0, 0, 0, 1, 0, o, 0, 0, 0, 0, 0, 0];
+    // An Exif block goes after the JFIF header if there is one.
+    const at = b[3] === 0xE0 ? 4 + u16(b, 4) : 2;
+    const r = new Uint8Array(b.length + block.length);
+    r.set(b.subarray(0, at)); r.set(block, at); r.set(b.subarray(at), at + block.length);
+    return r;
+  }
+
+  function huffman(b, p) { // 16 counts, then symbols
+    const lut = new Uint16Array(512), max = new Int32Array(18).fill(-1), off = new Int32Array(18);
+    const syms = p + 16;
+    let code = 0, k = 0;
+    for (let l = 1; l <= 16; l++) {
+      off[l] = k - code;
+      for (let i = 0; i < b[p + l - 1]; i++, code++, k++)
+        if (l <= 9) for (let j = 0, base = code << (9 - l); j < 1 << (9 - l); j++) lut[base + j] = l << 8 | b[syms + k];
+      max[l] = b[p + l - 1] ? code - 1 : -1;
+      code <<= 1;
+    }
+    return { lut, max, off, sym: b.slice(syms, syms + k), size: k };
+  }
+
+  function decode(b) {
+    const quant = [], dc = [], ac = [];
+    let p = 2, frame = null, restart = 0, scans = 0;
+    while (p < b.length - 1) {
+      if (b[p] !== 0xFF) { p++; continue; }
+      const m = b[p + 1];
+      if (m === 0xFF) { p++; continue; }
+      if (m === 0xD9) break;
+      if (m === 0 || m === 1 || (m >= 0xD0 && m <= 0xD8)) { p += 2; continue; }
+      const s = p + 4, end = p + 2 + u16(b, p + 2);
+      if (m === 0xDB) quant.push(b.slice(p, end));
+      else if (m === 0xDD) restart = u16(b, s);
+      else if (m === 0xC4) for (let q = s; q < end;) { const h = huffman(b, q + 1); (b[q] >> 4 ? ac : dc)[b[q] & 15] = h; q += 17 + h.size; }
+      else if (m === 0xC0 || m === 0xC1 || m === 0xC2) frame = readFrame(b, s, m === 0xC2);
+      else if (m >= 0xC3 && m <= 0xCF) fail('Unusual JPEG type');
+      else if (m === 0xDA) { if (!frame) fail('Damaged JPEG'); p = scan(b, s, end, frame, dc, ac, restart); scans++; continue; }
+      p = end;
+    }
+    if (!frame || !scans) fail('Damaged JPEG');
+    frame.quant = quant;
+    return frame;
+  }
+
+  function readFrame(b, s, progressive) {
+    if (b[s] !== 8) fail('Unusual JPEG type');
+    const f = { progressive, H: u16(b, s + 1), W: u16(b, s + 3), comps: [], hm: 1, vm: 1 };
+    if (!f.H || !f.W) fail('Damaged JPEG');
+    for (let i = 0; i < b[s + 5]; i++) { const q = s + 6 + i * 3; f.comps.push({ id: b[q], h: b[q + 1] >> 4, v: b[q + 1] & 15, tq: b[q + 2] }); }
+    if (f.comps.length === 1) f.comps[0].h = f.comps[0].v = 1;
+    for (const c of f.comps) { f.hm = Math.max(f.hm, c.h); f.vm = Math.max(f.vm, c.v); }
+    f.mx = Math.ceil(f.W / (8 * f.hm)); f.my = Math.ceil(f.H / (8 * f.vm));
+    for (const c of f.comps) {
+      c.bw = Math.ceil(Math.ceil(f.W * c.h / f.hm) / 8); c.bh = Math.ceil(Math.ceil(f.H * c.v / f.vm) / 8);
+      c.pw = f.mx * c.h; c.ph = f.my * c.v;
+      c.coef = new Int16Array(c.pw * c.ph * 64); // zigzag order, as stored
+    }
+    return f;
+  }
+
+  function scan(b, s, pos, f, dcT, acT, restart) {
+    const list = [];
+    const n = b[s];
+    for (let i = 0; i < n; i++) {
+      const c = f.comps.find(c => c.id === b[s + 1 + i * 2]) || fail('Damaged JPEG');
+      const t = b[s + 2 + i * 2];
+      list.push({ c, dc: dcT[t >> 4], ac: acT[t & 15], pred: 0 });
+    }
+    const Ss = b[s + 1 + n * 2], Se = f.progressive ? b[s + 2 + n * 2] : 63, A = b[s + 3 + n * 2], Ah = A >> 4, Al = A & 15;
+    let buf = 0, cnt = 0, eob = 0, pad = 0;
+    const need = k => {
+      while (cnt < k) {
+        let v = 0;
+        if (pos >= b.length) pad++;
+        else if ((v = b[pos]) !== 0xFF) pos++;
+        else if (b[pos + 1] === 0) pos += 2;
+        else { v = 0; pad++; } // a marker: feed zeros
+        if (pad > 16) fail('Damaged JPEG');
+        buf = buf << 8 | v; cnt += 8;
+      }
+    };
+    const bits = k => { if (!k) return 0; need(k); cnt -= k; return buf >>> cnt & (1 << k) - 1; };
+    const huff = t => {
+      need(16);
+      const e = t.lut[buf >>> cnt - 9 & 511];
+      if (e) { cnt -= e >> 8; return e & 255; }
+      for (let l = 10; l <= 16; l++) {
+        const c = buf >>> cnt - l & (1 << l) - 1;
+        if (t.max[l] >= 0 && c <= t.max[l]) { cnt -= l; return t.sym[c + t.off[l]]; }
+      }
+      return fail('Damaged JPEG');
+    };
+    const ext = k => { if (!k) return 0; const v = bits(k); return v < 1 << k - 1 ? v - (1 << k) + 1 : v; };
+
+    const p1 = 1 << Al, m1 = -1 << Al;
+    const refine = (z, i) => { if (bits(1) && !(z[i] & p1)) z[i] += z[i] >= 0 ? p1 : m1; };
+    const block = !f.progressive ? (q, z, o) => {
+      z[o] = q.pred += ext(huff(q.dc));
+      for (let k = 1; k < 64; k++) {
+        const rs = huff(q.ac), r = rs >> 4, v = rs & 15;
+        if (!v) { if (r < 15) break; k += 15; continue; }
+        k += r;
+        if (k > 63) fail('Damaged JPEG');
+        z[o + k] = ext(v);
+      }
+    } : Ss === 0 ? (Ah ? (q, z, o) => { if (bits(1)) z[o] |= p1; } : (q, z, o) => { z[o] = (q.pred += ext(huff(q.dc))) << Al; })
+      : !Ah ? (q, z, o) => {
+        if (eob) { eob--; return; }
+        for (let k = Ss; k <= Se; k++) {
+          const rs = huff(q.ac), r = rs >> 4, v = rs & 15;
+          if (!v) { if (r < 15) { eob = (1 << r) - 1 + bits(r); break; } k += 15; continue; }
+          k += r;
+          if (k > 63) fail('Damaged JPEG');
+          z[o + k] = ext(v) * p1;
+        }
+      } : (q, z, o) => {
+        let k = Ss;
+        if (!eob) for (; k <= Se; k++) {
+          const rs = huff(q.ac);
+          let r = rs >> 4, v = rs & 15;
+          if (v) v = bits(1) ? p1 : m1;
+          else if (r < 15) { eob = (1 << r) + bits(r); break; }
+          for (; k <= Se; k++) { if (z[o + k]) refine(z, o + k); else if (--r < 0) break; }
+          if (v && k <= Se) z[o + k] = v;
+        }
+        if (eob) { for (; k <= Se; k++) if (z[o + k]) refine(z, o + k); eob--; }
+      };
+
+    const one = list.length === 1, q0 = list[0];
+    const total = one ? q0.c.bw * q0.c.bh : f.mx * f.my;
+    for (let i = 0; i < total; i++) {
+      if (restart && i && i % restart === 0) {
+        while (pos < b.length - 1 && !(b[pos] === 0xFF && b[pos + 1] >= 0xD0 && b[pos + 1] <= 0xD7)) { if (b[pos] === 0xFF && b[pos + 1] > 0 && b[pos + 1] !== 0xFF) fail('Damaged JPEG'); pos++; }
+        pos += 2; buf = cnt = eob = pad = 0;
+        for (const q of list) q.pred = 0;
+      }
+      if (one) block(q0, q0.c.coef, ((i / q0.c.bw | 0) * q0.c.pw + i % q0.c.bw) * 64);
+      else {
+        const X = i % f.mx, Y = i / f.mx | 0;
+        for (const q of list) { const c = q.c; for (let v = 0; v < c.v; v++) for (let h = 0; h < c.h; h++) block(q, c.coef, ((Y * c.v + v) * c.pw + X * c.h + h) * 64); }
+      }
+    }
+    while (pos < b.length - 1 && !(b[pos] === 0xFF && b[pos + 1] > 1 && b[pos + 1] !== 0xFF && !(b[pos + 1] >= 0xD0 && b[pos + 1] <= 0xD7))) pos++;
+    return pos;
+  }
+
+  // Best Huffman table for the given symbol counts (JPEG standard, Annex K.2).
+  function bestTable(count) {
+    const freq = Float64Array.from(count), size = new Uint8Array(257), next = new Int32Array(257).fill(-1), len = new Int32Array(64);
+    freq[256] = 1;
+    for (;;) {
+      let a = -1, c = -1;
+      for (let i = 0; i <= 256; i++) if (freq[i] && (a < 0 || freq[i] <= freq[a])) a = i;
+      for (let i = 0; i <= 256; i++) if (freq[i] && i !== a && (c < 0 || freq[i] <= freq[c])) c = i;
+      if (c < 0) break;
+      freq[a] += freq[c]; freq[c] = 0;
+      for (size[a]++; next[a] >= 0;) { a = next[a]; size[a]++; }
+      next[a] = c;
+      for (size[c]++; next[c] >= 0;) { c = next[c]; size[c]++; }
+    }
+    for (let i = 0; i <= 256; i++) if (size[i]) len[size[i]]++;
+    for (let i = 63; i > 16; i--) while (len[i] > 0) {
+      let j = i - 2;
+      while (!len[j]) j--;
+      len[i] -= 2; len[i - 1]++; len[j + 1] += 2; len[j]--;
+    }
+    let i = 16;
+    while (!len[i]) i--;
+    len[i]--; // the reserved all-ones code
+    const sym = [];
+    for (let l = 1; l < 64; l++) for (let j = 0; j < 256; j++) if (size[j] === l) sym.push(j);
+    const codes = new Uint32Array(256), lens = new Uint8Array(256);
+    for (let l = 1, code = 0, k = 0; l <= 16; l++, code <<= 1) for (let j = 0; j < len[l]; j++) { codes[sym[k]] = code++; lens[sym[k++]] = l; }
+    return { codes, lens, spec: [...len.slice(1, 17), ...sym] };
+  }
+
+  // Keeps camera details, but removes embedded previews: they would still show the uncropped picture.
+  function header(b, W, H) {
+    const out = [];
+    for (const s of segments(b)) {
+      if (!((s.m >= 0xE0 && s.m <= 0xEF) || s.m === 0xFE)) continue;
+      const g = b.slice(s.p, s.end), d = 4;
+      if (s.m === 0xE0) { if (!ascii(g, d, 'JFIF\0')) continue; const j = g.slice(0, 18); j[2] = 0; j[3] = 16; j[16] = j[17] = 0; out.push(j); continue; }
+      if (s.m === 0xEB) continue; // signed provenance data, no longer valid
+      if (s.m === 0xE2 && ascii(g, d, 'MPF\0')) continue; // points at extra pictures after the end
+      if (s.m === 0xED && ascii(g, d, 'Photoshop 3.0\0')) {
+        const keep = [...g.slice(0, d + 14)];
+        for (let p = d + 14; p + 12 <= g.length && ascii(g, p, '8BIM');) {
+          const nl = g[p + 6] + 1, q = p + 6 + nl + (nl & 1), n = u16(g, q) * 65536 + u16(g, q + 2), e = Math.min(g.length, q + 4 + n + (n & 1)), id = u16(g, p + 4);
+          if (id !== 1033 && id !== 1036) for (let i = p; i < e; i++) keep.push(g[i]);
+          p = e;
+        }
+        const k = Uint8Array.from(keep); k[2] = k.length - 2 >> 8; k[3] = k.length - 2 & 255; out.push(k); continue;
+      }
+      if (s.m === 0xE1) {
+        const x = exif(g, d, g.length);
+        if (x) {
+          const nextAt = x.ifd0 + 2 + x.r2(x.ifd0) * 12, ifd1 = x.r4(nextAt);
+          if (ifd1) {
+            const t1 = x.tags(ifd1);
+            if (t1[0x201] && t1[0x202]) { const o = x.r4(t1[0x201] + 8), n = x.r4(t1[0x202] + 8); g.fill(0, Math.min(g.length, x.t + o), Math.min(g.length, x.t + o + n)); }
+            x.w4(nextAt, 0);
+          }
+          const sub = x.t0[0x8769] ? x.tags(x.r4(x.t0[0x8769] + 8)) : {};
+          for (const [tag, v] of [[0xA002, W], [0xA003, H]]) if (sub[tag]) { if (x.r2(sub[tag] + 2) === 3) x.w2(sub[tag] + 8, v); else x.w4(sub[tag] + 8, v); }
+        }
+      }
+      out.push(g);
+    }
+    return out;
+  }
+
+  // x and y must sit on the block grid that info() reports; w and h can be anything.
+  function crop(b, x, y, w, h) {
+    const f = decode(b), mw = 8 * f.hm, mh = 8 * f.vm;
+    if (x % mw || y % mh || w < 1 || h < 1 || x + w > f.W || y + h > f.H) fail('Crop is off the block grid');
+    const X0 = x / mw, Y0 = y / mh, mx = Math.ceil(w / mw), my = Math.ceil(h / mh);
+    const nt = f.comps.length > 1 ? 2 : 1;
+    const dcF = [], acF = [];
+    for (let i = 0; i < nt; i++) { dcF.push(new Float64Array(257)); acF.push(new Float64Array(257)); }
+    const cat = v => 32 - Math.clz32(v < 0 ? -v : v);
+    const walk = (dcSym, acSym, step) => {
+      const pred = f.comps.map(() => 0);
+      for (let Y = 0; Y < my; Y++) for (let X = 0; X < mx; X++) {
+        for (let ci = 0; ci < f.comps.length; ci++) {
+          const c = f.comps[ci], t = ci ? 1 : 0, z = c.coef;
+          for (let v = 0; v < c.v; v++) for (let hh = 0; hh < c.h; hh++) {
+            const o = (((Y0 + Y) * c.v + v) * c.pw + (X0 + X) * c.h + hh) * 64;
+            const d = z[o] - pred[ci]; pred[ci] = z[o];
+            dcSym(t, cat(d), d);
+            let run = 0;
+            for (let k = 1; k < 64; k++) {
+              const a = z[o + k];
+              if (!a) { run++; continue; }
+              for (; run > 15; run -= 16) acSym(t, 0xF0, 0, 0);
+              const n = cat(a);
+              acSym(t, run << 4 | n, n, a);
+              run = 0;
+            }
+            if (run) acSym(t, 0, 0, 0);
+          }
+        }
+        if (step) step();
+      }
+    };
+    walk((t, n) => { dcF[t][n]++; }, (t, s) => { acF[t][s]++; });
+    const dcT = dcF.map(bestTable), acT = acF.map(bestTable);
+
+    const parts = [Uint8Array.of(0xFF, 0xD8), ...header(b, w, h), ...f.quant];
+    const deep = f.quant.some(q => { for (let p = 4; p < q.length; p += q[p] >> 4 ? 129 : 65) if (q[p] >> 4) return true; return false; });
+    parts.push(Uint8Array.from([0xFF, deep || !nt ? 0xC1 : 0xC0, 0, 8 + 3 * f.comps.length, 8, h >> 8, h & 255, w >> 8, w & 255, f.comps.length, ...f.comps.flatMap(c => [c.id, c.h << 4 | c.v, c.tq])]));
+    for (let i = 0; i < nt; i++) for (const [k, T] of [[0, dcT], [16, acT]]) { const n = 3 + T[i].spec.length; parts.push(Uint8Array.from([0xFF, 0xC4, n >> 8, n & 255, k | i, ...T[i].spec])); }
+    parts.push(Uint8Array.from([0xFF, 0xDA, 0, 6 + 2 * f.comps.length, f.comps.length, ...f.comps.flatMap((c, i) => [c.id, i ? 0x11 : 0]), 0, 63, 0]));
+
+    let out = new Uint8Array(1 << 20), n = 0, acc = 0, cnt = 0;
+    const put = (v, k) => {
+      for (acc = acc << k | v & (1 << k) - 1, cnt += k; cnt >= 8;) { cnt -= 8; const B = acc >>> cnt & 255; out[n++] = B; if (B === 0xFF) out[n++] = 0; }
+      acc &= (1 << cnt) - 1;
+    };
+    walk((t, k, d) => { put(dcT[t].codes[k], dcT[t].lens[k]); if (k) put(d < 0 ? d - 1 : d, k); },
+      (t, s, k, a) => { put(acT[t].codes[s], acT[t].lens[s]); if (k) put(a < 0 ? a - 1 : a, k); },
+      () => { if (n > out.length - 65536) { const g = new Uint8Array(out.length * 2); g.set(out); out = g; } });
+    if (cnt) put((1 << 8 - cnt) - 1, 8 - cnt);
+    parts.push(out.subarray(0, n), Uint8Array.of(0xFF, 0xD9));
+    const r = new Uint8Array(parts.reduce((s, p) => s + p.length, 0));
+    let at = 0;
+    for (const p of parts) { r.set(p, at); at += p.length; }
+    return r;
+  }
+  return { info, setOrientation, crop };
+}
+
+</script>
+<script>
+{
+const $ = id => document.getElementById(id), C = makeCodec();
+const stage = $('stage'), wrap = $('wrap'), view = $('view'), box = $('box'), shade = $('shade').firstElementChild;
+const EXT = /\.(jpe?g|png|gif|webp|bmp|avif|heic|heif|tiff?|ico)$/i, order = new Intl.Collator(undefined, { numeric: true });
+let list = [], at = -1, pic = null, zoom = 0, sel = null, exact = false, job = 0, busy = false;
+
+let hush;
+const say = t => { $('msg').textContent = t; $('msg').hidden = !t; clearTimeout(hush); hush = setTimeout(() => $('msg').hidden = true, 5000); };
+const why = e => String(e?.message || e).replace(/^E[A-Z]+: /, '');
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const human = n => n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+
+// ---- orientation: how stored pixels map to what you see ----
+const T = (o, W, H) => [[1, 0, 0, 1, 0, 0], [-1, 0, 0, 1, W, 0], [-1, 0, 0, -1, W, H], [1, 0, 0, -1, 0, H], [0, 1, 1, 0, 0, 0], [0, 1, -1, 0, H, 0], [0, -1, -1, 0, H, W], [0, -1, 1, 0, 0, W]][o - 1];
+const CW = [0, 6, 7, 8, 5, 2, 3, 4, 1], CCW = CW.map((_, i) => CW.indexOf(i));
+const rect = (x1, y1, x2, y2) => ({ x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) });
+const toStored = r => { const [a, b, c, d, e, f] = T(pic.o, pic.W, pic.H), p = (x, y) => [a * (x - e) + b * (y - f), c * (x - e) + d * (y - f)]; return rect(...p(r.x, r.y), ...p(r.x + r.w, r.y + r.h)); };
+const toShown = r => { const [a, b, c, d, e, f] = T(pic.o, pic.W, pic.H), p = (x, y) => [a * x + c * y + e, b * x + d * y + f]; return rect(...p(r.x, r.y), ...p(r.x + r.w, r.y + r.h)); };
+
+const lossless = () => !!pic?.jpeg?.lossless && $('ll').checked;
+// The area that will really be saved: for lossless JPEGs its corner moves onto the block grid.
+function area() {
+  if (!sel) return null;
+  if (!lossless()) return sel;
+  const s = toStored(sel), x = s.x - s.x % pic.jpeg.mw, y = s.y - s.y % pic.jpeg.mh;
+  if (!exact && $('ratio').value === '0') { s.w += s.x - x; s.h += s.y - y; }
+  return toShown({ x, y, w: s.w, h: s.h });
+}
+
+// ---- opening ----
+const sameFolder = async (a, b) => !!a.dir && await a.dir.isSameEntry(b.dir);
+const stampOf = async it => it.handle ? (await it.handle.getFile()).lastModified : 0;
+// The last folder is remembered by the browser itself, on this computer.
+const store = (mode, act) => new Promise((ok, no) => {
+  const q = indexedDB.open('quick-crop', 1);
+  q.onupgradeneeded = () => q.result.createObjectStore('kv'); q.onerror = () => no(q.error);
+  q.onsuccess = () => { const t = q.result.transaction('kv', mode), r = act(t.objectStore('kv')); t.oncomplete = () => { ok(r.result); q.result.close(); }; t.onerror = t.onabort = () => { no(t.error); q.result.close(); }; };
+});
+function remember(it) { if (it.dir) store('readwrite', s => s.put({ dir: it.dir, name: it.name }, 'last')).catch(() => {}); }
+async function recall() {
+  const v = await store('readonly', s => s.get('last')).catch(() => null);
+  if (!v?.dir?.queryPermission) return;
+  const go = async () => { if (await v.dir.requestPermission({ mode: 'read' }) !== 'granted') throw new Error('the browser was not allowed to open it'); return openDir(v.dir, v.name); };
+  const safe = await v.dir.queryPermission({ mode: 'read' }) === 'granted' && list.every(x => x.name === 'Sample picture.jpg');
+  if (!safe) return offer(v.dir.name, go);
+  await go().catch(() => offer(v.dir.name, go));
+}
+addEventListener('beforeunload', e => { if (dirty()) e.preventDefault(); });
+let last = null;
+function offer(name, go) { last = go; $('reopen').textContent = 'Reopen \u201c' + name + '\u201d'; $('reopen').hidden = false; }
+async function reopen() { if (!last) return choose(true); try { await last(); } catch (e) { say('Could not open that folder: ' + why(e)); } }
+async function readItem(it) { return new Uint8Array(await (it.handle ? await it.handle.getFile() : it.file).arrayBuffer()); }
+const typeOf = b => b[0] === 0xFF && b[1] === 0xD8 ? 'jpeg' : b[0] === 0x89 ? 'png' : b[0] === 0x47 ? 'gif' : b[0] === 0x42 ? 'bmp' : b[8] === 0x57 && b[9] === 0x45 ? 'webp' : 'other';
+
+async function decode(b) {
+  const blob = new Blob([b]);
+  try { return await createImageBitmap(blob); } catch {}
+  // Some browsers open more formats as an ordinary image (HEIC in Safari).
+  const u = URL.createObjectURL(blob), im = new Image();
+  try { im.src = u; await im.decode(); return await createImageBitmap(im); }
+  catch { throw new Error('this browser can\'t open this picture format'); }
+  finally { URL.revokeObjectURL(u); }
+}
+
+async function load(it, bytes) {
+  const size = bytes.length;
+  const type = typeOf(bytes);
+  let jpeg = null, b = bytes;
+  if (type === 'jpeg') try { jpeg = C.info(b); b = C.setOrientation(b, 1); } catch { jpeg = null; }
+  const img = await decode(b);
+  return { img, bytes, type, size, jpeg, W: img.width, H: img.height, o: jpeg?.orientation || 1, o0: jpeg?.orientation || 1, name: it.name };
+}
+
+async function show(i) {
+  if (!list.length) { job++; if (pic?.orig) pic.img.close(); pic = null; at = -1; sel = null; tidy(); return draw(); }
+  at = (i + list.length) % list.length;
+  const my = ++job, it = list[at];
+  sel = null; exact = false;
+  let p = null, err;
+  try { p = await ready(it); } catch (e) { err = e; }
+  if (my !== job) return;
+  if (pic?.orig) pic.img.close();
+  pic = p; zoom = 0;
+  if (p) p.o = p.o0; else say(it.name + ': ' + why(err));
+  draw(); tidy(); remember(it);
+}
+
+// The pictures either side are opened in advance. Only those and the current one stay in memory.
+const cache = new Map(); let ahead = 1;
+function forget(it) { cache.get(it)?.then(p => p.img.close(), () => {}); cache.delete(it); }
+function open(it) {
+  const job = (async () => { const stamp = await stampOf(it), p = await load(it, await readItem(it)); p.stamp = stamp; return p; })();
+  cache.set(it, job); job.catch(() => { if (cache.get(it) === job) cache.delete(it); });
+  return job;
+}
+async function ready(it) {
+  const have = cache.get(it);
+  if (!have) return open(it);
+  const p = await have;
+  if (p.stamp === await stampOf(it)) return p;
+  if (cache.get(it) === have) forget(it); // changed on disk since it was read
+  return cache.get(it) || open(it);
+}
+async function tidy() {
+  const my = job, n = list.length, near = n ? [at, at + ahead, at - ahead].map(i => list[(i + n) % n]) : [];
+  for (const it of [...cache.keys()]) if (!near.includes(it)) forget(it);
+  for (const it of near) { if (my !== job) return; if (!cache.has(it)) await open(it).catch(() => {}); }
+}
+
+// ---- unsaved changes ----
+const dirty = () => !!pic && (!!pic.orig || pic.o !== pic.o0);
+// Resolves true when it is fine to leave the current picture.
+async function leave() {
+  if (!dirty()) return true;
+  const d = $('ask');
+  if (d.open) return false;
+  d.returnValue = ''; d.showModal(); $('askSave').focus();
+  await new Promise(r => d.addEventListener('close', r, { once: true }));
+  stage.focus();
+  return d.returnValue === 'drop' || (d.returnValue === 'save' && await save(false) === true);
+}
+for (const [id, v] of [['askSave', 'save'], ['askDrop', 'drop'], ['askStay', '']]) $(id).onclick = () => $('ask').close(v);
+
+async function openFiles(fs) {
+  const l = [...fs].filter(f => EXT.test(f.name) || f.type.startsWith('image/')).map(f => ({ name: f.name, file: f })).sort((a, b) => order.compare(a.name, b.name));
+  if (!l.length) return say('No pictures found there.');
+  if (!await leave()) return;
+  list = l; return show(0);
+}
+const pictures = l => l.filter(e => !e.name.startsWith('.') && EXT.test(e.name)).sort((a, b) => order.compare(a.name, b.name));
+// Chrome and Edge can hand over a real folder, so crops can be saved next to the originals.
+async function openDir(dir, name) {
+  const l = [];
+  for await (const h of dir.values()) if (h.kind === 'file') l.push({ name: h.name, handle: h, dir });
+  const p = pictures(l);
+  if (!p.length) return say('No pictures in that folder.');
+  if (!await leave()) return;
+  list = p; $('reopen').hidden = true;
+  return show(Math.max(0, p.findIndex(x => x.name === name)));
+}
+async function choose(folder) {
+  if (!folder || !window.showDirectoryPicker) return $(folder ? 'dir' : 'files').click();
+  try { await openDir(await showDirectoryPicker({ id: 'quick-crop' })); }
+  catch (e) { if (e.name !== 'AbortError') say('Could not open the folder: ' + why(e)); }
+}
+async function dropped(dt) {
+  const files = [...dt.files], items = [...dt.items].filter(i => i.kind === 'file');
+  const entry = items.map(i => i.webkitGetAsEntry?.()).find(e => e?.isDirectory);
+  if (!entry) return openFiles(files);
+  try {
+    const h = (await Promise.all(items.map(i => i.getAsFileSystemHandle?.()))).find(h => h?.kind === 'directory');
+    if (h) return await openDir(h);
+    const all = [], rd = entry.createReader();
+    for (let part; (part = await new Promise((ok, no) => rd.readEntries(ok, no))).length;) all.push(...part);
+    openFiles(await Promise.all(all.filter(e => e.isFile).map(e => new Promise((ok, no) => e.file(ok, no)))));
+  } catch (e) { say('Could not open the folder: ' + why(e)); }
+}
+
+// ---- drawing ----
+const shownW = () => pic.o > 4 ? pic.H : pic.W, shownH = () => pic.o > 4 ? pic.W : pic.H;
+const edge = () => document.fullscreenElement ? 0 : 32;
+const fitZoom = () => Math.min(1, (stage.clientWidth - edge()) / shownW(), (stage.clientHeight - edge()) / shownH());
+const Z = () => zoom || Math.max(.01, fitZoom());
+
+function draw() {
+  wrap.hidden = !pic;
+  if (pic) {
+    const w = shownW(), h = shownH(), k = Math.min(1, 16000 / Math.max(w, h), Math.sqrt(1e8 / (w * h)));
+    view.width = Math.round(w * k); view.height = Math.round(h * k);
+    const g = view.getContext('2d'); g.scale(view.width / w, view.height / h); g.transform(...T(pic.o, pic.W, pic.H)); g.drawImage(pic.img, 0, 0);
+  }
+  layout();
+}
+function layout() {
+  const turned = pic && pic.o !== pic.o0, a = pic && area();
+  $('cropBar').hidden = !(a || turned || pic?.orig); $('cancel').textContent = a ? 'Cancel' : 'Undo';
+  for (const id of ['sizeW', 'sizeH', 'shape']) $(id).hidden = !a;
+  $('llBox').hidden = !pic?.jpeg?.lossless;
+  const real = pic && !busy;
+  $('save').disabled = !real;
+  $('replace').hidden = !(list[at]?.dir && first()?.type === outType()); $('replace').disabled = busy;
+  $('trash').hidden = !list[at]?.dir; $('trash').disabled = busy;
+  for (const id of ['prev', 'next']) $(id).disabled = list.length < 2;
+  for (const id of ['left', 'right', 'cropBtn', 'fit', 'full', 'plus', 'minus']) $(id).disabled = !real;
+  $('shade').hidden = box.hidden = !a;
+  const inf = $('info'); inf.textContent = '';
+  if (!pic) { inf.textContent = list.length ? list[at].name + ' could not be shown.' : 'Open a folder or drop pictures here.'; return; }
+  const z = Z();
+  wrap.style.width = shownW() * z + 'px'; wrap.style.height = shownH() * z + 'px';
+  view.style.imageRendering = z >= 3 ? 'pixelated' : '';
+  if (a) {
+    for (const e of [box, shade]) Object.assign(e.style, { left: a.x * z + 'px', top: a.y * z + 'px', width: a.w * z + 'px', height: a.h * z + 'px' });
+    for (const id of ['w', 'h']) if (document.activeElement !== $(id)) $(id).value = a[id];
+    for (const c of 'nesw') box.querySelector('.' + c).hidden = $('ratio').value !== '0';
+  }
+  const b = document.createElement('b'); b.textContent = pic.name;
+  inf.append(b, `  ${at + 1} of ${list.length}, ${shownW()} \u00d7 ${shownH()}, ${human(pic.size)}, ${Math.round(z * 100)}%`);
+}
+function setZoom(z, cx = stage.clientWidth / 2, cy = stage.clientHeight / 2) {
+  if (!pic) return;
+  const old = Z(), r = wrap.getBoundingClientRect(), s = stage.getBoundingClientRect();
+  const px = (cx + s.left - r.left) / old, py = (cy + s.top - r.top) / old;
+  zoom = z && clamp(z, .02, 16); layout();
+  stage.scrollLeft = px * Z() - cx; stage.scrollTop = py * Z() - cy;
+}
+
+// ---- selecting ----
+const ratio = () => { const v = $('ratio').value; return v === 'own' ? shownW() / shownH() : +v; };
+function span(ax, ay, px, py) { // rectangle from a fixed corner to the pointer, inside the picture
+  const W = shownW(), H = shownH(), R = ratio(), sx = px < ax ? -1 : 1, sy = py < ay ? -1 : 1;
+  let w = Math.abs(px - ax), h = Math.abs(py - ay);
+  if (R) { w = Math.max(w, h * R); h = w / R; }
+  const mw = sx > 0 ? W - ax : ax, mh = sy > 0 ? H - ay : ay;
+  if (R) { const k = Math.min(1, mw / w || 1, mh / h || 1); w *= k; h *= k; }
+  w = clamp(Math.round(w), 1, Math.max(1, mw)); h = clamp(Math.round(h), 1, Math.max(1, mh));
+  return { x: clamp(sx > 0 ? ax : ax - w, 0, W - w), y: clamp(sy > 0 ? ay : ay - h, 0, H - h), w, h };
+}
+function resize(w, h) { // keep the centre
+  const W = shownW(), H = shownH(), k = Math.min(1, W / w, H / h), c = sel;
+  w = Math.max(1, Math.round(w * k)); h = Math.max(1, Math.round(h * k));
+  sel = { x: clamp(Math.round(c.x + (c.w - w) / 2), 0, W - w), y: clamp(Math.round(c.y + (c.h - h) / 2), 0, H - h), w, h };
+}
+// With a selection, Crop applies it on screen; the file only changes when you save.
+async function cropNow() {
+  if (!pic || busy) return;
+  if (!sel) return startCrop();
+  busy = true; layout();
+  try {
+    const orig = first(), p = await load(list[at], new Uint8Array(await new Blob([await result()]).arrayBuffer()));
+    if (pic !== orig) pic.img.close();
+    pic = p; pic.orig = orig; sel = null; exact = false; zoom = 0;
+  } catch (e) { say('Not cropped: ' + why(e)); }
+  busy = false; draw();
+}
+const first = () => pic?.orig || pic; // the picture as it is in the file
+function revert() { if (pic.orig) { pic.img.close(); pic = pic.orig; } sel = null; pic.o = pic.o0; zoom = 0; }
+function startCrop() {
+  const W = shownW(), H = shownH(), R = ratio(); exact = false;
+  sel = { x: 0, y: 0, w: W, h: H };
+  if (R) resize(Math.min(W, H * R) * .8, Math.min(W, H * R) * .8 / R); else resize(W * .8, H * .8);
+  layout(); stage.focus();
+}
+let drag = null;
+const point = e => { const r = wrap.getBoundingClientRect(), z = Z(); return [clamp(Math.round((e.clientX - r.left) / z), 0, shownW()), clamp(Math.round((e.clientY - r.top) / z), 0, shownH())]; };
+wrap.addEventListener('pointerdown', e => {
+  if (e.button || !pic || busy) return;
+  e.preventDefault(); stage.focus({ preventScroll: true }); wrap.setPointerCapture(e.pointerId);
+  const [x, y] = point(e), a = area(), h = e.target.closest('#box b')?.className;
+  if (a) sel = { ...a };
+  if (h?.length === 1) drag = { edge: h, a };
+  else if (h) drag = { ax: h.includes('w') ? a.x + a.w : a.x, ay: h.includes('n') ? a.y + a.h : a.y };
+  else if (e.target === box) drag = { move: a, x, y };
+  else drag = { ax: x, ay: y, fresh: true, cx: e.clientX, cy: e.clientY, old: sel };
+  if (!drag.move) exact = false; else exact = true;
+});
+wrap.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const [x, y] = point(e), a = drag.a, m = drag.move;
+  if (drag.fresh && Math.hypot(e.clientX - drag.cx, e.clientY - drag.cy) < 4) return;
+  drag.fresh = false;
+  if (m) sel = { ...m, x: clamp(m.x + x - drag.x, 0, shownW() - m.w), y: clamp(m.y + y - drag.y, 0, shownH() - m.h) };
+  else if (a) {
+    const x2 = a.x + a.w, y2 = a.y + a.h, d = drag.edge;
+    sel = d === 'e' ? { ...a, w: Math.max(1, x - a.x) } : d === 's' ? { ...a, h: Math.max(1, y - a.y) } : d === 'w' ? { ...a, x: Math.min(x, x2 - 1), w: Math.max(1, x2 - x) } : { ...a, y: Math.min(y, y2 - 1), h: Math.max(1, y2 - y) };
+  } else sel = span(drag.ax, drag.ay, x, y);
+  layout();
+});
+const drop = () => { if (drag?.fresh) { sel = null; layout(); } drag = null; };
+wrap.addEventListener('pointerup', drop); wrap.addEventListener('pointercancel', drop);
+$('ratio').onchange = () => { const R = ratio(); exact = false; if (sel && R) resize(...(sel.w / sel.h > R ? [sel.h * R, sel.h] : [sel.w, sel.w / R])); layout(); };
+for (const id of ['w', 'h']) $(id).onchange = () => {
+  const v = Math.round(+$(id).value), R = ratio(); $(id).blur();
+  if (sel && v > 0) { const lim = id === 'w' ? shownW() : shownH(), n = Math.min(v, lim), a = area(); exact = true; sel = { ...a }; id === 'w' ? resize(n, R ? n / R : a.h) : resize(R ? n * R : a.w, n); }
+  layout();
+};
+$('ll').onchange = layout;
+
+// ---- saving ----
+// Copies are named photoa.jpg, then photob.jpg and so on, so nothing is ever overwritten.
+const suffix = n => n < 26 ? String.fromCharCode(97 + n) : 'a' + (n - 24);
+const outType = () => !pic ? '' : pic.type === 'jpeg' ? 'jpeg' : pic.type === 'webp' ? 'webp' : /hei[cf]$/i.test(pic.name) ? 'jpeg' : 'png';
+let worker, calls = 0; const waiting = {};
+function cropJpeg(...args) {
+  if (!worker) {
+    worker = new Worker(URL.createObjectURL(new Blob([`const C=(${makeCodec})();onmessage=({data:[id,...a]})=>{try{const r=C.crop(...a);postMessage([id,r],[r.buffer])}catch(e){postMessage([id,null,e.message])}}`], { type: 'text/javascript' })));
+    worker.onmessage = ({ data: [id, r, e] }) => { r ? waiting[id][0](r) : waiting[id][1](new Error(e)); delete waiting[id]; };
+    worker.onerror = () => { for (const k in waiting) { waiting[k][1](new Error('Ran out of memory')); delete waiting[k]; } worker = null; };
+  }
+  return new Promise((ok, no) => { waiting[++calls] = [ok, no]; worker.postMessage([calls, ...args]); });
+}
+async function result() {
+  if (pic.orig && !sel && pic.o === pic.o0) return new Blob([pic.bytes], { type: 'image/' + pic.type });
+  const a = area() || { x: 0, y: 0, w: shownW(), h: shownH() };
+  if (lossless()) {
+    const s = toStored(a), whole = s.w === pic.W && s.h === pic.H;
+    const b = whole ? pic.bytes : await cropJpeg(pic.bytes, s.x, s.y, s.w, s.h);
+    return new Blob([C.setOrientation(b, pic.o)], { type: 'image/jpeg' });
+  }
+  const c = document.createElement('canvas'); c.width = a.w; c.height = a.h;
+  const g = c.getContext('2d'); g.translate(-a.x, -a.y); g.transform(...T(pic.o, pic.W, pic.H)); g.drawImage(pic.img, 0, 0);
+  const t = outType(), blob = await new Promise(r => c.toBlob(r, 'image/' + t, t === 'jpeg' ? .95 : 1));
+  if (!blob) throw new Error('The picture is too large');
+  return blob;
+}
+const has = (dir, name) => dir.getFileHandle(name).then(() => true, e => { if (e.name === 'NotFoundError') return false; throw e; });
+async function freeName(dir, stem, ext) { let n = 1, name; do name = stem + (n > 1 ? ' ' + n : '') + ext; while (++n && await has(dir, name)); return name; }
+async function write(handle, data) { const w = await handle.createWritable(); try { await w.write(data); } catch (e) { await w.abort().catch(() => {}); throw e; } await w.close(); }
+
+async function save(replace) {
+  if (busy || !pic || $('cropBar').hidden) return;
+  busy = true; layout(); let done = false;
+  const it = list[at], stem = it.name.replace(/\.[^.]*$/, '');
+  try {
+    if (it.dir && await it.dir.requestPermission({ mode: 'readwrite' }) !== 'granted') throw new Error('the browser was not allowed to change that folder');
+    const data = await result(), t = data.type.slice(6), ext = t === 'jpeg' ? (/\.jpe?g$/i.exec(it.name)?.[0] || '.jpg') : '.' + t;
+    if (replace) {
+      if (t !== first().type) throw new Error('this browser can\'t write that format, use Save copy');
+      // A browser can't use the Trash, so the untouched original is stored first.
+      const keep = await it.dir.getDirectoryHandle('Quick crop originals', { create: true });
+      await write(await keep.getFileHandle(await freeName(keep, stem, it.name.slice(stem.length)), { create: true }), first().bytes);
+      await write(it.handle, data);
+      forget(it); busy = false; await show(at); say('Saved. The original is in the folder Quick crop originals.'); return true;
+    }
+    if (it.dir) {
+      let n = 0, name;
+      do name = stem + suffix(n++) + ext; while (await has(it.dir, name));
+      const handle = await it.dir.getFileHandle(name, { create: true });
+      await write(handle, data);
+      list.splice(at + 1, 0, { name, handle, dir: it.dir });
+      say(`Saved as ${name}, next to the original.`);
+    } else {
+      const a = document.createElement('a'), u = URL.createObjectURL(data);
+      a.href = u; a.download = stem + 'a' + ext; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000);
+      say('Sent to your browser\u2019s downloads.');
+    }
+    revert(); done = true;
+  } catch (e) { say('Not saved: ' + why(e)); }
+  busy = false; draw(); return done;
+}
+// Copies a file into another folder, checks the copy, and only then removes the file.
+async function move(handle, from, to, name) {
+  const f = await handle.getFile(), copy = await to.getFileHandle(name, { create: true });
+  try {
+    await write(copy, f);
+    if ((await copy.getFile()).size !== f.size) throw new Error('the copy was incomplete');
+    await from.removeEntry(handle.name);
+  } catch (e) { await to.removeEntry(name).catch(() => {}); throw e; }
+  return copy;
+}
+async function bringBack() {
+  const g = gone.at(-1); busy = true; layout();
+  try {
+    if (await g.it.dir.requestPermission({ mode: 'readwrite' }) !== 'granted') throw new Error('the browser was not allowed to change that folder');
+    if (await has(g.it.dir, g.it.name)) throw new Error('another file now has that name');
+    const it = { ...g.it, handle: await move(g.copy, g.keep, g.it.dir, g.it.name) };
+    gone.pop(); await g.it.dir.removeEntry('Quick crop deleted').catch(() => {}); // only goes if it is empty
+    busy = false; await putBack(it, g.i); say(it.name + ' is back.');
+  } catch (e) { busy = false; layout(); say('Could not bring it back: ' + why(e)); }
+}
+// A browser can't use the Trash, and its own delete is permanent. So the picture is copied to a
+// folder beside it, the copy is checked, and only then is the picture removed.
+async function toTrash() {
+  const it = list[at];
+  if (busy || !it) return;
+  if (!it.dir) return say(window.showDirectoryPicker ? 'To delete pictures, open them with Open folder.' : 'This browser can\'t delete files. Chrome and Edge can.');
+  busy = true; layout();
+  try {
+    if (await it.dir.requestPermission({ mode: 'readwrite' }) !== 'granted') throw new Error('the browser was not allowed to change that folder');
+    const stem = it.name.replace(/\.[^.]*$/, ''), keep = await it.dir.getDirectoryHandle('Quick crop deleted', { create: true });
+    const copy = await move(it.handle, it.dir, keep, await freeName(keep, stem, it.name.slice(stem.length)));
+    gone.push({ it, i: at, keep, copy }); forget(it); list.splice(at, 1); busy = false;
+    await show(Math.min(at, list.length - 1));
+    say(it.name + ' moved to the folder Quick crop deleted. Press Z to bring it back.');
+  } catch (e) { busy = false; layout(); say('Not deleted: ' + why(e)); }
+}
+function turn(m) { if (!pic || busy) return; pic.o = m[pic.o]; sel = null; draw(); }
+function cancel() { if (busy || !pic) return; if (sel) sel = null; else revert(); draw(); }
+// Delete clears a selection first, so it never removes a picture while you are choosing an area.
+function del(e) { if (e.repeat || busy) return; sel ? cancel() : toTrash(); }
+// Full screen shows only the picture; the crop bar appears while something is waiting to be saved.
+async function fullScreen() {
+  try { document.fullscreenElement ? await document.exitFullscreen() : await document.documentElement.requestFullscreen(); stage.focus(); }
+  catch { say('Full screen isn\u2019t available here.'); }
+}
+document.addEventListener('fullscreenchange', () => layout());
+async function step(d) {
+  if (busy || list.length < 2) return;
+  const to = list[(at + d + list.length) % list.length]; ahead = d;
+  if (await leave()) show(list.indexOf(to));
+}
+// Z takes back an unsaved change first, then the last deleted picture.
+const gone = [];
+function undo() {
+  if (busy) return;
+  if (dirty()) { revert(); return draw(); }
+  return gone.length ? bringBack() : say('Nothing to undo.');
+}
+async function putBack(it, i) { // into the list it came from, or as a list of its own
+  if (!list.length || await sameFolder(list[0], it)) { list.splice(clamp(i, 0, list.length), 0, it); return show(list.indexOf(it)); }
+}
+
+// ---- help ----
+const KEYS = {
+  Browse: [['Next picture', '.', '\u2192', '\u2193', 'Space'], ['Previous picture', ',', '\u2190', '\u2191', 'Shift+Space'], ['Delete the picture', 'D', 'Delete'], ['Reopen the last folder', 'O']],
+  'Crop and save': [['Draw a box, then crop to it', 'K', 'C'], ['Crop, or save if already cropped', 'Enter'], ['Save a copy', 'S'], ['Clear the box, or undo a crop', 'Esc'], ['Undo a crop or a delete', 'Z']],
+  Rotate: [['Rotate right', 'R'], ['Rotate left', 'L']],
+  View: [['Full screen', 'F'], ['Actual size', '/', '1'], ['Fit to window', '0'], ['Zoom in', '+'], ['Zoom out', '-'], ['Show this list', 'H', '?']]
+};
+$('keyList').innerHTML = Object.entries(KEYS).map(([t, l]) => `<section><h3>${t}</h3>${l.map(([what, ...k]) => `<div><span>${what}</span><span>${k.map(x => `<kbd>${x}</kbd>`).join(' ')}</span></div>`).join('')}</section>`).join('');
+const help = () => { const d = $('keys'); d.open ? d.close() : d.showModal(); };
+$('closeKeys').onclick = help;
+$('keys').addEventListener('click', e => { if (e.target === $('keys')) { const b = e.target.getBoundingClientRect(); if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) help(); } });
+$('keys').addEventListener('close', () => stage.focus());
+
+// ---- controls ----
+const on = { reopen, openFolder: () => choose(true), openFile: () => choose(false), prev: () => step(-1), next: () => step(1), left: () => turn(CCW), right: () => turn(CW), cropBtn: cropNow, trash: toTrash, cancel, replace: () => save(true), save: () => save(false), fit: () => setZoom(0), full: () => setZoom(1), plus: () => setZoom(Z() * 1.25), minus: () => setZoom(Z() / 1.25), screen: fullScreen, help };
+for (const k in on) $(k).onclick = on[k];
+for (const id of ['files', 'dir']) $(id).onchange = e => { openFiles(e.target.files); e.target.value = ''; };
+addEventListener('keydown', e => {
+  if (e.target.matches('input,select')) { if (e.key === 'Escape') e.target.blur(); return; }
+  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z') { e.preventDefault(); if (!document.querySelector('dialog[open]') && !e.repeat) undo(); return; }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if ($('ask').open) { const v = { s: 'save', n: 'drop' }[e.key.toLowerCase()]; if (v && !e.repeat) { e.preventDefault(); $('ask').close(v); } return; }
+  if ($('keys').open) { if (/^[h?]$/i.test(e.key)) { e.preventDefault(); help(); } return; } // nothing happens behind the list
+  const btn = e.target.matches('button'), k = e.key, d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[k];
+  if (btn && (k === ' ' || k === 'Enter')) return;
+  if (d && sel) {
+    const a = area(), j = lossless(), sx = j ? (pic.o > 4 ? pic.jpeg.mh : pic.jpeg.mw) : e.shiftKey ? 10 : 1, sy = j ? (pic.o > 4 ? pic.jpeg.mw : pic.jpeg.mh) : e.shiftKey ? 10 : 1;
+    exact = true; sel = { ...a, x: clamp(a.x + d[0] * sx, 0, shownW() - a.w), y: clamp(a.y + d[1] * sy, 0, shownH() - a.h) }; layout();
+  } else if (d) { if (zoom > fitZoom() && d[1]) return; step(d[0] + d[1]); }
+  else { const f = { ' ': () => step(e.shiftKey ? -1 : 1), enter: () => sel ? cropNow() : on.save(), escape: cancel, delete: () => del(e), d: () => del(e), s: () => { if (e.repeat) return; pic && $('cropBar').hidden ? say('Nothing to save yet. Crop or rotate the picture first.') : on.save(); }, backspace: () => del(e), c: cropNow, k: cropNow, z: () => e.repeat || undo(), o: () => e.repeat || reopen(), h: help, '?': help, f: () => e.repeat || fullScreen(), '/': on.full, '.': on.next, ',': on.prev, l: on.left, r: on.right, 0: on.fit, 1: on.full, '+': on.plus, '=': on.plus, '-': on.minus }[k.toLowerCase?.() ?? k]; if (!f) return; f(); }
+  e.preventDefault();
+});
+stage.addEventListener('wheel', e => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); const s = stage.getBoundingClientRect(); setZoom(Z() * Math.exp(-clamp(e.deltaY, -40, 40) / 100), e.clientX - s.left, e.clientY - s.top); }, { passive: false });
+addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('drop'); });
+addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('drop'); });
+addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('drop'); if (e.dataTransfer.files.length) dropped(e.dataTransfer); });
+const ro = new ResizeObserver(() => layout()); ro.observe(stage);
+
+// ---- a picture to try, drawn here ----
+async function sample() {
+  const c = document.createElement('canvas'), W = c.width = 2400, H = c.height = 1600, g = c.getContext('2d');
+  const grad = (a, b, y1, y2) => { const q = g.createLinearGradient(0, y1, 0, y2); q.addColorStop(0, a); q.addColorStop(1, b); return q; };
+  g.fillStyle = grad('#3f7fa8', '#f7d9b4', 0, 900); g.fillRect(0, 0, W, H);
+  g.fillStyle = '#fff3d6'; g.beginPath(); g.arc(1690, 560, 95, 0, 7); g.fill();
+  const hill = (y, amp, f, p, col) => { g.fillStyle = col; g.beginPath(); g.moveTo(0, H); for (let x = 0; x <= W; x += 12) g.lineTo(x, y - amp * (Math.sin(x / f + p) + .45 * Math.sin(x / f * 2.7 + p * 2))); g.lineTo(W, H); g.fill(); };
+  hill(800, 110, 330, 1, '#9db4bd'); hill(900, 90, 260, 3.4, '#6f919c');
+  g.fillStyle = grad('#d9b48f', '#1f5a72', 960, 1330); g.fillRect(0, 960, W, 500);
+  g.fillStyle = '#fff3d655'; for (let i = 0; i < 34; i++) { const w = 60 + i * 5; g.fillRect(1690 - w / 2 + Math.sin(i * 9) * 26, 972 + i * 13, w, 4); }
+  hill(1400, 40, 420, 5, '#1c3a3c'); hill(1500, 34, 300, 2, '#122527');
+  g.fillStyle = '#a63a24'; g.beginPath(); g.moveTo(560, 1105); g.lineTo(890, 1105); g.lineTo(830, 1172); g.lineTo(620, 1172); g.fill();
+  g.fillStyle = '#fdf6ea'; g.beginPath(); g.moveTo(735, 720); g.lineTo(735, 1085); g.lineTo(900, 1085); g.fill(); g.fillStyle = '#e4d3bb'; g.beginPath(); g.moveTo(718, 770); g.lineTo(718, 1085); g.lineTo(590, 1085); g.fill();
+  const b = await new Promise(r => c.toBlob(r, 'image/jpeg', .92));
+  if (list.length) return;
+  list = [{ name: 'Sample picture.jpg', file: b }]; await show(0);
+  if (pic?.name === 'Sample picture.jpg') { sel = { x: 400, y: 600, w: 1500, h: 700 }; layout(); }
+}
+layout(); sample().then(recall);
+
+}
+</script>
+</body></html>
